@@ -13,14 +13,21 @@ enum class RtcStatus : uint8_t {
 // Source: size() and read(offset, destination, bytes) const. Optional dataAt()
 // borrows a contiguous span. Source/RTC must remain stable throughout operations.
 // No concurrent writers, yielding transports or ISR calls are supported.
+//
+// N is the size, in bytes, of the sub-region this record owns inside the OTA-safe
+// window; the record is anchored at the TOP of [0, N) (RecordOffset = N -
+// RecordBytes). The default N == AvailableBytes claims the whole 384 B window and
+// reproduces the historical top-of-window geometry (RecordOffset for any caller
+// that keeps the default is unchanged). A smaller N lets other owners (e.g. a time
+// checkpoint) coexist above the record in the same OTA-safe window.
 template<size_t PayloadBytes, size_t N = 384u, class Transport = RTCMemoryESP8266Io>
 class RTCMemoryStream : private Transport {
     using Format = RTCMemoryDetail::Format;
     static_assert(PayloadBytes > 0u && PayloadBytes <= Format::MaxPayloadBytes, "RTC payload must be 1..372 bytes");
     static constexpr size_t AlignedBytes = Format::alignedSize(PayloadBytes);
     static constexpr size_t RecordBytes = Format::HeaderBytes + AlignedBytes;
-    static_assert(RecordBytes <= N && RecordBytes <= Format::AvailableBytes, "RTC record exceeds N or OTA-safe region");
-    static constexpr size_t RecordOffset = Format::AvailableBytes - RecordBytes;
+    static_assert(RecordBytes <= N && N <= Format::AvailableBytes, "RTC record exceeds its region, or region exceeds OTA-safe");
+    static constexpr size_t RecordOffset = N - RecordBytes;
     static constexpr size_t PayloadOffset = RecordOffset + Format::HeaderBytes;
   public:
     RTCMemoryStream() : verified_(false) {}
